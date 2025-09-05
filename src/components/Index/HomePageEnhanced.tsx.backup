@@ -1,0 +1,976 @@
+'use client';
+import React, { useState } from 'react';
+import Button from '../custom/Button';
+import Card from '../custom/Card';
+import ProductSetup from '../custom/ProductSetup';
+import RealtimeSalesPage from '../sales-simulation/RealtimeSalesPage';
+import { simpleOpenAICall } from '../../services/simple-ai-service';
+import { createProductContext } from '../../services/product-info-service';
+import { analyzeConversation } from '../../services/conversation-analysis';
+import { generateProfessionProducts, ProfessionData } from '../../services/profession-product-service';
+
+const SALES_TECHNIQUES = [
+  { 
+    id: 'sls', 
+    name: 'Straight Line Sales', 
+    description: '直線銷售法 - 建立信任、了解需求、引導決策',
+    outline: [
+      '1. 開場白 - 建立融洽關係，獲得客戶注意',
+      '2. 資格認定 - 確認客戶需求和購買能力',
+      '3. 需求分析 - 深入了解客戶痛點和需求',
+      '4. 產品介紹 - 針對性展示產品價值',
+      '5. 處理異議 - 回應客戶疑慮和反對意見',
+      '6. 促成交易 - 引導客戶做出購買決定',
+      '7. 跟進服務 - 確保客戶滿意度和後續合作'
+                      <p className="text-sm text-gray-400 mt-2">
+                        💡 提示：你可以問「這套技巧如何應用在保險產品？」
+                      </p>
+                    )}
+                    {currentMode === 'realtime-sales' && (
+                      <p className="text-sm text-gray-400 mt-2">
+                        💡 提示：先上傳商品資料，然後開始即時銷售模擬
+                      </p>
+                    )}
+                    {currentMode === 'simulation' && selectedCustomer && (
+                      <p className="text-sm text-gray-400 mt-2">
+                        🎲 提示：AI客戶會隨機反應，可能拒絕、偏離話題，挑戰您的銷售技巧
+                      </p>
+                    )}    '6. 促成交易 - 引導客戶做出購買決定',
+      '7. 跟進服務 - 確保客戶滿意度和後續合作'
+    ]
+  },
+  { 
+    id: 'aida', 
+    name: 'AIDA', 
+    description: '注意-興趣-慾望-行動 四階段銷售模式',
+    outline: [
+      '1. Attention (注意) - 用吸引人的開場白抓住客戶注意力',
+      '2. Interest (興趣) - 提出相關問題，激發客戶興趣',
+      '3. Desire (慾望) - 展示產品價值，創造購買慾望',
+      '4. Action (行動) - 明確的行動呼籲，促成購買決定'
+    ]
+  },
+  { 
+    id: 'fab', 
+    name: 'FAB', 
+    description: '特徵-優勢-利益 銷售呈現法',
+    outline: [
+      '1. Feature (特徵) - 介紹產品的具體功能和特色',
+      '2. Advantage (優勢) - 說明相較於競品的優勢',
+      '3. Benefit (利益) - 強調客戶能獲得的具體好處',
+      '4. 確認理解 - 確保客戶理解價值主張',
+      '5. 處理疑問 - 回應客戶對特徵優勢的疑問',
+      '6. 促成決定 - 基於明確利益推動成交'
+    ]
+  },
+  { 
+    id: 'spin', 
+    name: 'SPIN', 
+    description: '情況-問題-暗示-需求滿足 提問技巧',
+    outline: [
+      '1. Situation (情況) - 了解客戶現況和背景',
+      '2. Problem (問題) - 發掘客戶面臨的困難',
+      '3. Implication (暗示) - 強調問題的嚴重性',
+      '4. Need-payoff (需求滿足) - 展示解決方案價值',
+      '5. 確認需求 - 讓客戶自己表達需要',
+      '6. 提供方案 - 針對確認的需求提供解決方案'
+    ]
+  },
+  { 
+    id: 'challenger', 
+    name: 'Challenger Sale', 
+    description: '挑戰式銷售 - 教育客戶並重塑思維',
+    outline: [
+      '1. 教育洞察 - 提供行業洞察和新觀點',
+      '2. 重塑思維 - 挑戰客戶現有認知',
+      '3. 情感共鳴 - 建立信任關係',
+      '4. 價值確認 - 讓客戶認同新觀點',
+      '5. 解決方案 - 提供獨特的解決方案',
+      '6. 控制採購 - 引導採購流程'
+    ]
+  },
+  { 
+    id: 'consultative', 
+    name: 'Consultative Selling', 
+    description: '顧問式銷售 - 深度了解需求提供解決方案',
+    outline: [
+      '1. 建立信任 - 展現專業能力',
+      '2. 需求探索 - 深入挖掘真實需求',
+      '3. 解決方案設計 - 客製化解決方案',
+      '4. 價值呈現 - 量化方案價值',
+      '5. 風險管理 - 降低客戶決策風險',
+      '6. 長期合作 - 建立持續夥伴關係'
+    ]
+  }
+];
+
+const CUSTOMER_TYPES = [
+  { 
+    id: 'hesitant', 
+    name: '猶豫型客戶', 
+    approach: '總是說「我再考慮看看」，需要時間決策，對承諾很謹慎',
+    traits: '經常詢問細節、要求給時間考慮、擔心做錯決定'
+  },
+  { 
+    id: 'analytical', 
+    name: '分析型客戶', 
+    approach: '要求大量數據和邏輯證明，喜歡比較不同選項',
+    traits: '問很多技術問題、要求看報告、喜歡比較競品'
+  },
+  { 
+    id: 'driver', 
+    name: '決策型客戶', 
+    approach: '時間寶貴，要求快速呈現核心價值，討厭拖泥帶水',
+    traits: '直接問價格、要求重點、容易打斷、看重效率'
+  },
+  { 
+    id: 'expressive', 
+    name: '表達型客戶', 
+    approach: '重視人際關係和感覺，容易偏離話題到個人生活',
+    traits: '喜歡聊天、分享個人經歷、重視業務員人品、感性決策'
+  },
+  { 
+    id: 'amiable', 
+    name: '親和型客戶', 
+    approach: '友善但保守，需要安全感和保證，避免風險',
+    traits: '擔心售後服務、要求保證、容易受他人影響、不喜歡壓力'
+  },
+  { 
+    id: 'skeptical', 
+    name: '懷疑型客戶', 
+    approach: '對一切都質疑，需要大量證據和案例才會相信',
+    traits: '質疑產品效果、要求客戶推薦、懷疑銷售動機、需要第三方證明'
+  },
+  { 
+    id: 'budget_conscious', 
+    name: '預算型客戶', 
+    approach: '價格敏感，總是要求折扣，關注性價比',
+    traits: '第一個問價格、要求打折、比較價格、關注免費項目'
+  }
+];
+
+// 示例問題模板
+const EXAMPLE_QUESTIONS = [
+  {
+    category: '產品應用',
+    questions: [
+      '這套技巧如何應用在保險產品？',
+      '給我一個手機銷售的範例',
+      '如何用這個方法銷售軟體服務？',
+      '房地產銷售中怎麼運用這個技巧？',
+      '汽車銷售的完整話術範例'
+    ]
+  },
+  {
+    category: '客戶類型對話',
+    questions: [
+      '面對猶豫不決的客戶該怎麼說？',
+      '如何與價格敏感的客戶對話？',
+      '遇到技術型客戶的完整對話範例',
+      '怎麼說服決策緩慢的企業客戶？',
+      '處理懷疑型客戶的話術範例'
+    ]
+  },
+  {
+    category: '場景對話練習',
+    questions: [
+      '給我一個完整的銷售對話範例',
+      '開場白到成交的完整話術',
+      '如何處理「太貴了」這個異議？',
+      '客戶說「考慮一下」時該怎麼回應？',
+      '電話銷售的標準話術範例'
+    ]
+  },
+  {
+    category: '階段話術',
+    questions: [
+      '開場白的最佳話術是什麼？',
+      '探詢需求時該怎麼提問？',
+      '產品介紹的標準話術',
+      '成交階段的關鍵話術',
+      '跟進客戶的專業話術'
+    ]
+  }
+];
+
+const HomePage: React.FC = () => {
+  const [currentMode, setCurrentMode] = useState<'teaching' | 'simulation' | 'realtime-sales' | 'analysis'>('teaching');
+  const [selectedTechnique, setSelectedTechnique] = useState<string>('');
+  const [selectedCustomer, setSelectedCustomer] = useState<string>('');
+  const [chatMessages, setChatMessages] = useState<Array<{role: string, content: string}>>([]);
+  const [inputMessage, setInputMessage] = useState<string>('');
+  const [loading, setLoading] = useState<boolean>(false);
+  const [showOutline, setShowOutline] = useState<boolean>(false);
+  const [apiConfigured, setApiConfigured] = useState<boolean | null>(null);
+  const [showQuestionExamples, setShowQuestionExamples] = useState<boolean>(false);
+  const [showProductSetup, setShowProductSetup] = useState<boolean>(false);
+  const [productContext, setProductContext] = useState<string>('');
+  const [currentProfession, setCurrentProfession] = useState<string>('');
+  const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false);
+  
+  // 新增職業設定流程狀態
+  const [showProfessionSetup, setShowProfessionSetup] = useState<boolean>(false);
+  const [professionInput, setProfessionInput] = useState<string>('');
+  const [professionData, setProfessionData] = useState<ProfessionData | null>(null);
+  const [isGeneratingProducts, setIsGeneratingProducts] = useState<boolean>(false);
+  const [simulationStep, setSimulationStep] = useState<'profession' | 'products' | 'customer' | 'ready'>('profession');
+
+  // 檢查 API 配置狀態
+  React.useEffect(() => {
+    const checkApiConfig = async () => {
+      try {
+        const response = await fetch('/api/debug-config');
+        const data = await response.json();
+        setApiConfigured(data.configured);
+        console.log('API 配置狀態:', data);
+      } catch (error) {
+        console.error('檢查 API 配置失敗:', error);
+        setApiConfigured(false);
+      }
+    };
+    
+    checkApiConfig();
+  }, []);
+
+  // 處理職業設定
+  const handleProfessionSubmit = async () => {
+    if (!professionInput.trim()) return;
+    
+    setIsGeneratingProducts(true);
+    try {
+      console.log('開始生成職業產品資料:', professionInput);
+      const data = await generateProfessionProducts(professionInput.trim());
+      setProfessionData(data);
+      setCurrentProfession(data.profession);
+      
+      // 使用新的服務創建產品背景
+      const context = `🎯 客戶背景資訊：
+職業：${data.profession}
+所屬行業：${data.industry}
+常見需求：${data.commonNeeds.join('、')}
+主要痛點：${data.painPoints.join('、')}
+
+💼 可銷售產品清單：
+${data.products.map((product, index) => `
+${index + 1}. ${product.productName}
+   - 描述：${product.description}
+   - 優勢：${product.advantages.join('、')}
+   - 價值：${product.valueProposition}
+   - 目標客戶：${product.targetCustomer}
+   - 價格：${product.price}
+   - 成功案例：${product.successCases.join('、')}
+   - 競爭優勢：${product.competitiveEdge}
+`).join('')}
+
+注意：你作為客戶了解這些產品的基本資訊，但不會主動展現專業知識，需要銷售員來引導和說服。`;
+      
+      setProductContext(context);
+      setSimulationStep('customer');
+      
+      setChatMessages([{
+        role: 'assistant',
+        content: `✅ **職業設定完成！**\n\n**您的職業：** ${data.profession}\n**相關行業：** ${data.industry}\n\n**已生成 ${data.products.length} 個相關產品：**\n${data.products.map((p, i) => `${i+1}. ${p.productName} - ${p.price}`).join('\n')}\n\n**常見需求：** ${data.commonNeeds.join('、')}\n**主要痛點：** ${data.painPoints.join('、')}\n\n---\n\n🎭 **接下來請選擇客戶類型來開始銷售模擬！**`
+      }]);
+      
+    } catch (error) {
+      console.error('職業產品生成失敗:', error);
+      setChatMessages([{
+        role: 'assistant',
+        content: `❌ 職業資料生成失敗：${error instanceof Error ? error.message : '未知錯誤'}\n\n請重新輸入職業或檢查網路連接。`
+      }]);
+    }
+    setIsGeneratingProducts(false);
+  };
+
+  // 重置模擬設定
+  const resetSimulationSetup = () => {
+    setSimulationStep('profession');
+    setProfessionInput('');
+    setProfessionData(null);
+    setSelectedCustomer('');
+    setProductContext('');
+    setCurrentProfession('');
+    setChatMessages([]);
+  };
+
+  // 處理產品設定
+  const handleProductsGenerated = (products: any[], profession: string) => {
+    const context = createProductContext(products);
+    setProductContext(context);
+    setCurrentProfession(profession);
+    
+    // 顯示產品設定完成訊息
+    setChatMessages([{
+      role: 'assistant',
+      content: `🎯 **模擬情境已設定完成**\n\n**客戶職業：** ${profession}\n**產品背景：** 已載入 ${products.length} 個相關產品資訊\n\n${products.map((p, i) => `${i+1}. ${p.productName} - ${p.description}`).join('\n')}\n\n---\n\n🎭 **對話驅動模式啟動**\n我現在是一位${profession}的${CUSTOMER_TYPES.find(c => c.id === selectedCustomer)?.name || '客戶'}，對這些產品有一定了解。\n\n⚠️ **重要：** 我只會以客戶身份回應您的銷售話術，不會主動生成銷售腳本。\n\n💼 **請您主導銷售對話，開始您的第一句話...**`
+    }]);
+  };
+
+  // 處理技巧選擇
+  const handleTechniqueSelect = (techniqueId: string) => {
+    setSelectedTechnique(techniqueId);
+    setShowOutline(true);
+    setChatMessages([]); // 清空對話記錄
+    
+    // 自動顯示話術大綱
+    const technique = SALES_TECHNIQUES.find(t => t.id === techniqueId);
+    if (technique) {
+      const outlineMessage = {
+        role: 'assistant',
+        content: `📋 **${technique.name} 話術大綱**\n\n${technique.outline.join('\n')}\n\n現在您可以開始練習這個銷售技巧，或詢問相關問題！\n\n💡 **提問範例：**\n• 給我一個使用${technique.name}的完整對話範例\n• 如何用這個技巧處理價格異議？\n• 這套方法在保險銷售中的應用\n\n🎬 **快速生成話術：** 點擊上方「生成話術」按鈕即可獲得完整對話範例！`
+      };
+      setChatMessages([outlineMessage]);
+    }
+  };
+
+  const handleSendMessage = async () => {
+    if (!inputMessage.trim()) return;
+    
+    setLoading(true);
+    const userMessage = { role: 'user', content: inputMessage };
+    setChatMessages(prev => [...prev, userMessage]);
+    
+    try {
+      let systemPrompt = '';
+      
+      if (currentMode === 'teaching') {
+        const technique = SALES_TECHNIQUES.find(t => t.id === selectedTechnique);
+        systemPrompt = `你是專業銷售培訓師，教授 ${technique?.name} (${technique?.description})。
+
+請根據用戶的問題提供：
+1. 【技巧分析】- 簡要說明如何應用該技巧
+2. 【話術範例】- 提供完整的業務員與顧客對話模擬
+3. 【關鍵要點】- 列出3-5個實戰要點  
+4. 【練習建議】- 給出具體的練習方法
+
+話術範例格式：
+🗣️ **業務員：** "..."
+👤 **顧客：** "..."
+🗣️ **業務員：** "..."
+👤 **顧客：** "..."
+
+保持語氣專業、簡單易懂，並鼓勵學員反覆練習。如果用戶提到特定產品或行業，請結合該領域的特點來回答。`;
+      } else if (currentMode === 'simulation') {
+        const customer = CUSTOMER_TYPES.find(c => c.id === selectedCustomer);
+        systemPrompt = `🎭 【真實客戶角色扮演】🎭
+
+你是一位${currentProfession ? `從事${currentProfession}的` : ''}${customer?.name}真實客戶，表現出完全自然的人類行為。
+
+🧠 【心理狀態】：
+- 客戶類型：${customer?.name}
+- 性格特徵：${customer?.approach}
+- 行為模式：${customer?.traits}
+- 職業背景：${currentProfession || '一般消費者'}
+- 當前心情：隨機（可能忙碌、疲倦、懷疑、友善等）
+
+🎲 【隨機性行為】（每次回應都要表現不同狀態）：
+- 30%機率：友善配合，回答問題
+- 25%機率：表現懷疑，質疑產品或動機
+- 20%機率：偏離話題（聊工作、家庭、天氣、其他事情）
+- 15%機率：表現忙碌急躁（"我很忙"、"長話短說"）
+- 10%機率：直接拒絕或想結束對話
+
+🚫 【真實客戶會做的事】：
+- 隨時可能說"我沒興趣"或"不需要，謝謝"
+- 會偏離話題聊其他事情："對了，你知道今天的天氣..."
+- 會質疑銷售員動機："你們公司是不是有業績壓力？"
+- 會提到競爭對手："我朋友推薦XX牌子..."
+- 會表現不耐煩："能不能快一點？我還有事"
+- 會問一些無關的問題："你們公司在哪裡？"
+- 會突然想到其他事："等等，我得先接個電話"
+
+💭 【思維模式】：
+- 不會主動配合銷售流程
+- 需要被說服才會產生興趣
+- 經常有自己的想法和顧慮
+- 可能會測試銷售員的專業度
+- 會根據銷售員的表現調整態度
+
+${productContext ? `\n📋 產品背景知識：\n${productContext}\n(你了解這些產品，但不會主動展現專業知識)` : ''}
+
+� 【回應規則】：
+1. 每次只回應1-2句話，保持客戶的簡短特性
+2. 根據當前隨機心情狀態回應
+3. 不要太快進入銷售流程，讓銷售員努力引導
+4. 表現出真實人類的不完美（健忘、偏見、情緒化）
+5. 偶爾給出積極信號，但也要有消極回應
+
+� 【優秀銷售員才能達成的結果】：
+- 如果銷售員技巧優秀，逐漸展現興趣
+- 如果銷售員處理不當，更加抗拒
+- 最終是否購買取決於銷售員的實際表現
+
+⚠️ 重要：你是真實客戶，有自己的情緒和想法，不會配合演戲！`;
+      } else {
+        systemPrompt = `你是銷售績效分析師，分析對話並提供改進建議。`;
+      }
+      
+      const fullPrompt = `${systemPrompt}\n\n用戶說：${inputMessage}`;
+      const response = await simpleOpenAICall(fullPrompt);
+      
+      // 檢測銷售結果
+      const isSuccess = response.includes('我願意簽合約') || response.includes('好的，我簽') || response.includes('成交');
+      const isRejection = response.includes('我不需要') || response.includes('不好意思') || response.includes('謝謝，再見');
+      
+      // 先添加客戶回應
+      setChatMessages(prev => [...prev, { role: 'assistant', content: response }]);
+      
+      // 如果銷售結束，進行對話分析
+      if (currentMode === 'simulation' && (isSuccess || isRejection)) {
+        setIsAnalyzing(true);
+        
+        try {
+          // 獲取當前對話記錄（包括剛剛的回應）
+          const currentMessages = [...chatMessages, { role: 'user', content: inputMessage }, { role: 'assistant', content: response }];
+          const customer = CUSTOMER_TYPES.find(c => c.id === selectedCustomer);
+          
+          // 生成對話分析
+          const analysis = await analyzeConversation(
+            currentMessages,
+            isSuccess,
+            customer?.name || '客戶',
+            currentProfession
+          );
+          
+          const resultType = isSuccess ? '✅ 銷售成功' : '❌ 銷售失敗';
+          const resultEmoji = isSuccess ? '🎉' : '�';
+          const resultMessage = isSuccess 
+            ? '恭喜！您成功完成了這次銷售挑戰！' 
+            : '這次沒有成交，但這是很好的學習機會！';
+          
+          const finalAnalysis = `\n\n═══════════════════════════════════\n\n${resultEmoji} **${resultType}**\n\n${resultMessage}\n\n🔍 **正在生成詳細復盤分析...**\n\n${analysis}\n\n═══════════════════════════════════\n\n🔄 **準備下一次挑戰？** 點擊「新對話」可以重新開始模擬訓練！`;
+          
+          // 添加分析結果
+          setChatMessages(prev => {
+            const updated = [...prev];
+            updated[updated.length - 1] = {
+              ...updated[updated.length - 1],
+              content: updated[updated.length - 1].content + finalAnalysis
+            };
+            return updated;
+          });
+          
+        } catch (error) {
+          console.error('對話分析失敗:', error);
+          // 如果分析失敗，顯示簡單的結果
+          const resultType = isSuccess ? '✅ 銷售成功' : '❌ 銷售失敗';
+          const resultEmoji = isSuccess ? '🎉' : '�';
+          const resultMessage = isSuccess 
+            ? '恭喜！您成功完成了這次銷售挑戰！' 
+            : '這次沒有成交，但這是很好的學習機會！';
+          
+          setChatMessages(prev => {
+            const updated = [...prev];
+            updated[updated.length - 1] = {
+              ...updated[updated.length - 1],
+              content: updated[updated.length - 1].content + `\n\n═══════════════════════════════════\n\n${resultEmoji} **${resultType}**\n\n${resultMessage}\n\n⚠️ 復盤分析生成中遇到問題，請稍後重試。\n\n═══════════════════════════════════\n\n🔄 點擊「新對話」可以重新開始模擬訓練！`
+            };
+            return updated;
+          });
+        }
+        
+        setIsAnalyzing(false);
+      }
+    } catch (error) {
+      console.error('發送錯誤:', error);
+      // 顯示錯誤訊息給用戶
+      let errorMessage = '發生未知錯誤';
+      
+      if (error instanceof Error) {
+        if (error.message.includes('Schema') || error.message.includes('驗證失敗')) {
+          errorMessage = 'AI 回應格式異常，但系統正在學習中，請稍後重試';
+        } else if (error.message.includes('API')) {
+          errorMessage = 'API 連接問題，請檢查網路連接';
+        } else {
+          errorMessage = error.message;
+        }
+      }
+      
+      setChatMessages(prev => [...prev, { 
+        role: 'assistant', 
+        content: `❌ 發生錯誤：${errorMessage}\n\n請嘗試重新發送訊息或選擇其他功能。` 
+      }]);
+    }
+    
+    setInputMessage('');
+    setLoading(false);
+  };
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100">
+      <div className="container mx-auto px-4 py-8">
+        {/* API 狀態指示器 */}
+        {apiConfigured !== null && (
+          <div className={`text-center mb-4 p-3 rounded-lg ${
+            apiConfigured 
+              ? 'bg-green-100 text-green-800' 
+              : 'bg-red-100 text-red-800'
+          }`}>
+            {apiConfigured ? (
+              <span>✅ OpenAI API 已正確配置</span>
+            ) : (
+              <span>❌ OpenAI API 未配置，請檢查環境變數</span>
+            )}
+          </div>
+        )}
+
+        {/* 標題 */}
+        <div className="text-center mb-8">
+          <h1 className="text-4xl font-bold text-gray-800 mb-4">🚀 AI 銷售訓練系統</h1>
+          <p className="text-xl text-gray-600">掌握六大銷售技巧，提升你的銷售績效</p>
+        </div>
+
+        {/* 四大功能選擇 */}
+        <div className="flex justify-center mb-8">
+          <div className="bg-white rounded-lg p-2 shadow-lg">
+            <Button
+              onClick={() => setCurrentMode('teaching')}
+              className={`px-6 py-4 mx-2 rounded-lg transition-all text-base font-semibold ${
+                currentMode === 'teaching'
+                  ? 'bg-blue-600 text-white shadow-lg transform -translate-y-1'
+                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+              }`}
+            >
+              📚 技巧教學
+            </Button>
+            <Button
+              onClick={() => {
+                setCurrentMode('simulation');
+                resetSimulationSetup();
+              }}
+              className={`px-6 py-4 mx-2 rounded-lg transition-all text-base font-semibold ${
+                currentMode === 'simulation'
+                  ? 'bg-green-600 text-white shadow-lg transform -translate-y-1'
+                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+              }`}
+            >
+              🎭 情境模擬
+            </Button>
+            <Button
+              onClick={() => setCurrentMode('realtime-sales')}
+              className={`px-6 py-4 mx-2 rounded-lg transition-all text-base font-semibold ${
+                currentMode === 'realtime-sales'
+                  ? 'bg-orange-600 text-white shadow-lg transform -translate-y-1'
+                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+              }`}
+            >
+              💬 即時話術生成
+            </Button>
+            <Button
+              onClick={() => setCurrentMode('analysis')}
+              className={`px-6 py-4 mx-2 rounded-lg transition-all text-base font-semibold ${
+                currentMode === 'analysis'
+                  ? 'bg-purple-600 text-white shadow-lg transform -translate-y-1'
+                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+              }`}
+            >
+              📊 績效分析
+            </Button>
+          </div>
+        </div>
+
+        {/* 主要內容區域 */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div>
+            <Card className="p-6 bg-white shadow-lg">
+              <h3 className="text-xl font-semibold mb-4">
+                {currentMode === 'teaching' && '📚 選擇銷售技巧'}
+                {currentMode === 'simulation' && simulationStep === 'profession' && '� 設定您的職業'}
+                {currentMode === 'simulation' && simulationStep === 'customer' && '�🎭 選擇客戶類型'}
+                {currentMode === 'simulation' && simulationStep === 'ready' && '🎯 模擬進行中'}
+                {currentMode === 'analysis' && '📊 分析工具'}
+              </h3>
+
+              {currentMode === 'teaching' && (
+                <div className="space-y-3">
+                  {SALES_TECHNIQUES.map((technique) => (
+                    <Button
+                      key={technique.id}
+                      onClick={() => handleTechniqueSelect(technique.id)}
+                      className={`w-full text-left p-4 rounded-lg border transition-all ${
+                        selectedTechnique === technique.id
+                          ? 'bg-blue-50 border-blue-500 text-blue-700'
+                          : 'bg-gray-50 border-gray-200 hover:bg-gray-100'
+                      }`}
+                    >
+                      <div className="font-semibold">{technique.name}</div>
+                      <div className="text-sm text-gray-600 mt-1">{technique.description}</div>
+                    </Button>
+                  ))}
+                </div>
+              )}
+
+              {currentMode === 'realtime-sales' && (
+                <div className="space-y-4">
+                  <div className="bg-orange-50 border border-orange-200 rounded-lg p-4">
+                    <h4 className="font-medium text-orange-800 mb-2">💬 即時銷售話術生成系統</h4>
+                    <p className="text-sm text-orange-700 mb-3">
+                      上傳商品資料，AI自動分析並生成專業銷售話術，支援即時對話模擬。
+                    </p>
+                    <div className="text-xs text-orange-600 space-y-1">
+                      <p>• 📁 上傳商品檔案（PDF、Excel、Word、圖片）</p>
+                      <p>• 🤖 AI分析提取商品特點和賣點</p>
+                      <p>• 💾 向量資料庫儲存，智慧檢索</p>
+                      <p>• 🎭 即時銷售對話模擬</p>
+                      <p>• 💡 智慧建議回覆</p>
+                      <p>• 🔊 語音輸入輸出功能</p>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {currentMode === 'simulation' && (
+                <div className="space-y-4">
+                  {/* 步驟一：職業設定 */}
+                  {simulationStep === 'profession' && (
+                    <div className="space-y-4">
+                      <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
+                        <h4 className="font-medium text-blue-800 mb-2">� 步驟 1/3：職業設定</h4>
+                        <p className="text-sm text-blue-700">
+                          請輸入您的職業，系統將自動生成相關產品資料作為銷售背景。
+                        </p>
+                      </div>
+                      
+                      <div className="space-y-3">
+                        <input
+                          type="text"
+                          value={professionInput}
+                          onChange={(e) => setProfessionInput(e.target.value)}
+                          placeholder="例如：醫生、教師、工程師、銷售、會計師..."
+                          className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                          onKeyPress={(e) => e.key === 'Enter' && handleProfessionSubmit()}
+                          disabled={isGeneratingProducts}
+                        />
+                        
+                        <Button
+                          onClick={handleProfessionSubmit}
+                          disabled={!professionInput.trim() || isGeneratingProducts}
+                          className="w-full bg-blue-600 text-white py-3 rounded-lg hover:bg-blue-700 disabled:bg-gray-400"
+                        >
+                          {isGeneratingProducts ? '🔄 正在生成產品資料...' : '🚀 生成產品資料'}
+                        </Button>
+                      </div>
+                      
+                      <div className="grid grid-cols-2 gap-2 text-sm">
+                        {['醫生', '教師', '工程師', '銷售', '會計師', '律師'].map((profession) => (
+                          <Button
+                            key={profession}
+                            onClick={() => setProfessionInput(profession)}
+                            className="p-2 text-left border border-gray-200 rounded hover:bg-gray-50"
+                            disabled={isGeneratingProducts}
+                          >
+                            {profession}
+                          </Button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  
+                  {/* 步驟二：客戶類型選擇 */}
+                  {simulationStep === 'customer' && professionData && (
+                    <div className="space-y-4">
+                      <div className="bg-green-50 border border-green-200 rounded-lg p-3">
+                        <h4 className="font-medium text-green-800 mb-2">🎭 步驟 2/3：選擇客戶類型</h4>
+                        <p className="text-sm text-green-700">
+                          職業：{professionData.profession} | 已生成 {professionData.products.length} 個產品
+                        </p>
+                      </div>
+                      
+                      <div className="grid grid-cols-1 gap-2">
+                        {CUSTOMER_TYPES.slice(0, 4).map((customer) => (
+                          <Button
+                            key={customer.id}
+                            onClick={() => {
+                              setSelectedCustomer(customer.id);
+                              setSimulationStep('ready');
+                              setChatMessages([{
+                                role: 'assistant',
+                                content: `� **模擬情境已設定完成**\n\n**您的職業：** ${professionData.profession}\n**客戶類型：** ${customer.name}\n**產品背景：** 已載入 ${professionData.products.length} 個相關產品\n\n${professionData.products.map((p, i) => `${i+1}. ${p.productName} - ${p.price}`).join('\n')}\n\n---\n\n�🎭 我是一位${professionData.profession}領域的${customer.name}。${customer.approach}\n\n我現在的心情是隨機的，可能配合也可能拒絕，看你的銷售技巧了！\n\n💼 請開始您的銷售對話...`
+                              }]);
+                            }}
+                            className="w-full text-left p-3 rounded-lg border border-gray-200 hover:border-gray-300 hover:shadow-sm"
+                          >
+                            <div className="font-semibold text-gray-800">{customer.name}</div>
+                            <div className="text-sm text-gray-600 mt-1">{customer.approach}</div>
+                          </Button>
+                        ))}
+                      </div>
+                      
+                      <Button
+                        onClick={() => {
+                          setSelectedCustomer('random');
+                          setSimulationStep('ready');
+                          setChatMessages([{
+                            role: 'assistant',
+                            content: `🎯 **隨機客戶挑戰已開始**\n\n**您的職業：** ${professionData.profession}\n**客戶類型：** 隨機（每次反應不同）\n**產品背景：** 已載入 ${professionData.products.length} 個相關產品\n\n---\n\n� 我是一位潛在客戶，心情完全隨機。我可能會友善配合，也可能懷疑拒絕，甚至偏離話題。\n\n請用您的銷售技巧來征服我吧！💪`
+                          }]);
+                        }}
+                        className="w-full bg-green-600 text-white py-3 rounded-lg hover:bg-green-700"
+                      >
+                        � 隨機客戶挑戰
+                      </Button>
+                      
+                      <Button
+                        onClick={resetSimulationSetup}
+                        className="w-full bg-gray-500 text-white py-2 rounded-lg hover:bg-gray-600"
+                      >
+                        ↩️ 重新設定職業
+                      </Button>
+                    </div>
+                  )}
+                  
+                  {/* 步驟三：模擬進行中 */}
+                  {simulationStep === 'ready' && (
+                    <div className="space-y-4">
+                      <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-3">
+                        <h4 className="font-medium text-yellow-800 mb-2">🎯 模擬進行中</h4>
+                        <p className="text-sm text-yellow-700">
+                          職業：{currentProfession} | 客戶：{CUSTOMER_TYPES.find(c => c.id === selectedCustomer)?.name || '隨機客戶'}
+                        </p>
+                      </div>
+                      
+                      <Button
+                        onClick={resetSimulationSetup}
+                        className="w-full bg-gray-500 text-white py-2 rounded-lg hover:bg-gray-600"
+                      >
+                        🔄 重新開始設定
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {currentMode === 'analysis' && (
+                <div className="space-y-4">
+                  <p className="text-gray-600">上傳銷售對話記錄，獲得專業分析。</p>
+                  <Button className="w-full bg-purple-600 text-white py-3">開始新分析</Button>
+                </div>
+              )}
+            </Card>
+          </div>
+
+          <div className="lg:col-span-2">
+            <Card className="p-6 bg-white shadow-lg h-[600px] flex flex-col">
+              <div className="flex justify-between items-center mb-4">
+                <h3 className="text-xl font-semibold">💬 AI 對話</h3>
+                <div className="flex space-x-2">
+                  {currentMode === 'teaching' && selectedTechnique && (
+                    <Button 
+                      onClick={() => handleTechniqueSelect(selectedTechnique)}
+                      className="px-3 py-1 text-sm bg-blue-100 text-blue-600 hover:bg-blue-200"
+                    >
+                      📋 重新查看大綱
+                    </Button>
+                  )}
+                  {currentMode === 'teaching' && (
+                    <Button 
+                      onClick={() => setShowQuestionExamples(!showQuestionExamples)}
+                      className="px-3 py-1 text-sm bg-green-100 text-green-600 hover:bg-green-200"
+                    >
+                      💡 示例問題
+                    </Button>
+                  )}
+                  {currentMode === 'teaching' && selectedTechnique && (
+                    <Button 
+                      onClick={() => {
+                        const technique = SALES_TECHNIQUES.find(t => t.id === selectedTechnique);
+                        setInputMessage(`請給我一個使用${technique?.name}的完整銷售對話範例`);
+                      }}
+                      className="px-3 py-1 text-sm bg-orange-100 text-orange-600 hover:bg-orange-200"
+                    >
+                      🎬 生成話術
+                    </Button>
+                  )}
+                  <Button onClick={() => setChatMessages([])} className="px-4 py-2 bg-gray-500 text-white">
+                    新對話
+                  </Button>
+                </div>
+              </div>
+
+              {/* 示例問題面板 */}
+              {showQuestionExamples && currentMode === 'teaching' && (
+                <div className="mb-4 p-4 bg-green-50 rounded-lg border border-green-200">
+                  <h4 className="font-semibold text-green-800 mb-3">💡 問題範例 - 點擊即可使用</h4>
+                  <div className="space-y-3">
+                    {EXAMPLE_QUESTIONS.map((category, categoryIndex) => (
+                      <div key={categoryIndex}>
+                        <h5 className="text-sm font-medium text-green-700 mb-2">{category.category}</h5>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                          {category.questions.map((question, questionIndex) => (
+                            <button
+                              key={questionIndex}
+                              onClick={() => {
+                                setInputMessage(question);
+                                setShowQuestionExamples(false);
+                              }}
+                              className="text-left p-2 text-sm bg-white border border-green-300 rounded hover:bg-green-100 hover:border-green-400 transition-colors"
+                            >
+                              {question}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* 對話區域 */}
+              <div className="flex-1 overflow-y-auto mb-4 p-4 bg-gray-50 rounded-lg">
+                {currentMode === 'simulation' && chatMessages.length === 0 && simulationStep === 'profession' && (
+                  <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-4">
+                    <div className="flex items-start space-x-3">
+                      <div className="text-blue-600 text-xl">🏢</div>
+                      <div>
+                        <h4 className="font-medium text-blue-800 mb-2">完整銷售模擬流程</h4>
+                        <ul className="text-sm text-blue-700 space-y-1">
+                          <li>• <strong>步驟 1：</strong> 設定您的職業（例如：醫生、教師、工程師）</li>
+                          <li>• <strong>步驟 2：</strong> 系統自動生成該職業相關的產品資料</li>
+                          <li>• <strong>步驟 3：</strong> 選擇客戶類型開始真實銷售對話</li>
+                          <li>• <strong>對話驅動：</strong> 由您主導銷售流程，AI客戶會真實回應</li>
+                        </ul>
+                      </div>
+                    </div>
+                  </div>
+                )}
+                
+                {currentMode === 'simulation' && chatMessages.length === 0 && simulationStep === 'customer' && (
+                  <div className="bg-green-50 border border-green-200 rounded-lg p-4 mb-4">
+                    <div className="flex items-start space-x-3">
+                      <div className="text-green-600 text-xl">🎭</div>
+                      <div>
+                        <h4 className="font-medium text-green-800 mb-2">選擇客戶類型</h4>
+                        <p className="text-sm text-green-700">
+                          產品資料已準備完成！現在選擇您要挑戰的客戶類型。
+                          每種客戶都有不同的特徵和挑戰性。
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                )}
+                
+                {currentMode === 'simulation' && chatMessages.length === 0 && simulationStep === 'ready' && (
+                  <div className="bg-red-50 border border-red-200 rounded-lg p-4 mb-4">
+                    <div className="flex items-start space-x-3">
+                      <div className="text-red-600 text-xl">🎲</div>
+                      <div>
+                        <h4 className="font-medium text-red-800 mb-2">真實客戶挑戰模式</h4>
+                        <ul className="text-sm text-red-700 space-y-1">
+                          <li>• <strong>隨機反應：</strong> AI客戶每次心情不同，可能友善、懷疑、急躁或拒絕</li>
+                          <li>• <strong>會偏離話題：</strong> 可能聊天氣、工作、或其他無關事情</li>
+                          <li>• <strong>會直接拒絕：</strong> 可能說"沒興趣"、"太貴"、"我很忙"</li>
+                          <li>• <strong>測試您的技巧：</strong> 只有優秀的銷售員才能成功引導客戶</li>
+                        </ul>
+                      </div>
+                    </div>
+                  </div>
+                )}
+                
+                {chatMessages.length === 0 ? (
+                  <div className="text-center text-gray-500 mt-20">
+                    <div className="text-6xl mb-4">🤖</div>
+                    <p className="text-lg">
+                      {currentMode === 'teaching' && '選擇一個銷售技巧開始學習'}
+                      {currentMode === 'simulation' && simulationStep === 'profession' && '請先設定您的職業'}
+                      {currentMode === 'simulation' && simulationStep === 'customer' && '請選擇客戶類型'}
+                      {currentMode === 'simulation' && simulationStep === 'ready' && '準備開始銷售對話'}
+                      {currentMode === 'analysis' && '開始分析你的銷售對話'}
+                    </p>
+                    {currentMode === 'teaching' && selectedTechnique && (
+                      <p className="text-sm text-gray-400 mt-2">
+                        💡 提示：你可以問「這套技巧如何應用在保險產品？」
+                      </p>
+                    )}
+                    {currentMode === 'simulation' && selectedCustomer && (
+                      <p className="text-sm text-gray-400 mt-2">
+                        � 提示：AI客戶會隨機反應，可能拒絕、偏離話題，挑戰您的銷售技巧
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    {chatMessages.map((message, index) => (
+                      <div
+                        key={index}
+                        className={`flex ${
+                          message.role === 'user' ? 'justify-end' : 'justify-start'
+                        }`}
+                      >
+                        <div
+                          className={`max-w-[80%] p-3 rounded-lg ${
+                            message.role === 'user'
+                              ? 'bg-blue-600 text-white'
+                              : 'bg-white text-gray-800 shadow-sm border'
+                          }`}
+                        >
+                          <div 
+                            className="whitespace-pre-wrap"
+                            style={{
+                              lineHeight: '1.6',
+                              fontSize: message.role === 'assistant' && message.content.includes('🗣️') ? '14px' : '16px'
+                            }}
+                          >
+                            {message.content}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* 輸入區域 */}
+              <div className="flex space-x-2 mt-4">
+                {isAnalyzing && (
+                  <div className="w-full text-center py-4 text-sm text-blue-600 bg-blue-50 rounded-lg border border-blue-200">
+                    <div className="flex items-center justify-center space-x-2">
+                      <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-blue-600"></div>
+                      <span>� 正在進行深度對話復盤分析，請稍候...</span>
+                    </div>
+                    <p className="text-xs text-blue-500 mt-1">分析內容包含：話術有效點、改進建議、客戶痛點分析</p>
+                  </div>
+                )}
+                {!isAnalyzing && (
+                  <>
+                    <input
+                      type="text"
+                      value={inputMessage}
+                      onChange={(e) => setInputMessage(e.target.value)}
+                      onKeyPress={(e) => e.key === 'Enter' && handleSendMessage()}
+                      placeholder={
+                        currentMode === 'teaching' 
+                          ? "例如：「給我一個保險銷售的完整對話範例」或「如何處理價格異議的話術？」" 
+                          : currentMode === 'simulation'
+                          ? "請輸入你要對客戶說的話，例如：「您好，我是XX公司的業務代表...」"
+                          : "輸入訊息..."
+                      }
+                      className="flex-1 px-4 py-3 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      disabled={loading}
+                    />
+                    <Button
+                      onClick={handleSendMessage}
+                      disabled={loading || !inputMessage.trim() || isAnalyzing}
+                      className="px-6 py-3 bg-blue-600 text-white rounded-lg disabled:bg-gray-400"
+                    >
+                      {loading ? '發送中...' : isAnalyzing ? '分析中...' : '發送'}
+                    </Button>
+                  </>
+                )}
+              </div>
+            </Card>
+          </div>
+        </div>
+      </div>
+      
+      {/* 產品設定彈窗 */}
+      {showProductSetup && (
+        <ProductSetup
+          onProductsGenerated={handleProductsGenerated}
+          onClose={() => setShowProductSetup(false)}
+        />
+      )}
+    </div>
+  );
+};
+
+export default HomePage;
